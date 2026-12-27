@@ -1,3 +1,14 @@
+
+```
+
+           / ⣰⡟⠋⠉⠉⠉⠋⠉⠉⠛⣳⡄
+    ('>   /  ⢼  ⣤⠄     ⣼⡇
+   //-\--X   ⢺⣏⠄⣨⡿⠂⣀⣀⡀⠄⢾⡇
+   (\_/)     ⣹⡧⠄⠉⠄⠄⠉⠋⠙⠄⢾⡇
+    ~ ~      ⠘⣷⣤⡤⣤⡤⣤⢤⣤⣤⠿⠃
+    
+```
+
 # penguin app tracker
 
 A simple python project that tracks apps runtime on linux.
