@@ -1,6 +1,6 @@
 # penguin app tracker
 
-A simple python project that tracks minecraft playtime on linux.
+A simple python project that tracks apps runtime on linux.
 
 ## features
 (some features don't work at this current state)
