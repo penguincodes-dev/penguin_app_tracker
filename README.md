@@ -20,8 +20,8 @@ A simple python project that tracks apps runtime on linux.
 ## setup
 
 ```bash
-git clone https://github.com/penguincodes-dev/penguin_game_tracker.git
-cd penguin_game_tracker
+git clone https://github.com/penguincodes-dev/penguin_app_tracker.git
+cd penguin_app_tracker
 python main.py
 ```
 
