@@ -67,7 +67,6 @@ def welcome():
         print("SOME COMMANDS")
         # in the future we will add 
 
-
 def is_app_running(process):
     # subprocess.run([command, arg1, arg2])
     # capture_output = True, returns both normal and error output. 

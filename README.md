@@ -3,7 +3,7 @@
 A simple python project that tracks minecraft playtime on linux.
 
 ## features
-(some dont work at this current state)
+(some features don't work at this current state)
 - detects when app is running
 - tracks total playtime
 - saves data using sqlite
