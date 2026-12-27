@@ -81,87 +81,124 @@ def is_app_running(process):
     # result.returncode return  0 - process found; 1 - process not found; Other - error
     # result.stdout (normal output); result.stderr (error output) 
 
+# get todays date
+def get_todays_date():
+    return datetime.now().date().isoformat()
 
-
-def main():
-
-    time_limit = 3600 # Select the time limit
-    session = cursor.execute("""
-        SELECT date, total_duration 
-        FROM sessions
-        WHERE id = 1
-    """).fetchone()
-    total_time = session[1]
-    remaining_time = time_limit - total_time
-        
-    was_running = False
-    start_time = None
-    iterator = 0 
-    while True:
-        today = datetime.now().date().isoformat()
-        running = is_minecraft_running()
-        if session[0] != today:
-            cursor.execute("""
-                UPDATE sessions
-                SET date = ?, total_duration = 0
-                WHERE id = 1
-            """, (today,))
-            connection.commit()
-
-            total_time = 0
-            iterator = 0
-            session = (today, 0)
-            if running:
-                start_time = time.time()
-                was_running = False
-        if running and not was_running and start_time is None: # checks if is running and it had started
-            start_time = time.time()
-            print("Minecraft started")
-        if was_running and not running:
-            end_time = time.time()
-            duration = end_time - start_time 
-            total_time += duration
-            cursor.execute("""
-                UPDATE sessions
-                SET date = ?, total_duration = ?
-                WHERE id = 1;
-            """, (today, total_time,))
-            connection.commit()
-            remaining_time = time_limit - total_time
-            
-            iterator = 0
-        if iterator == 15 and running:
-            current_time = time.time()
-            elapsed_time = current_time - start_time
-            total_time+=elapsed_time
-            start_time = current_time
-            cursor.execute("""
-                UPDATE sessions
-                SET date = ?, total_duration = ?
-                WHERE id = 1;
-            """, (today, total_time))
-            connection.commit()
-            remaining_time = time_limit - total_time
-
-            iterator = 0
+# check if the date from the database is the same as the current date
+def check_todays_date(app_id, app_date, running):
+    if app_date != get_todays_date():
+        cursor.execute(f"""
+            UPDATE sessions
+            SET date = ?, total_duration = 0
+            WHERE id = {app_id}
+        """)
+        connection.commit()
+        # resets the values if the day has changed but it still runs 
         if running:
-            live_total = total_time + (time.time() - start_time)
-            remaining_time = time_limit - live_total
-        else:
-            remaining_time = time_limit - total_time
-            start_time = None
-        if remaining_time <= 0 and running:
-            subprocess.run([
+            return {start_time: time.time(), was_running: False}
+
+# get the time when an app has started
+def get_start_time(running, was_running, start_time):
+    if running and not was_running and start_time is None:
+        return time.time()
+
+# calculate the duration when the app has closed
+def calculate_duration_app_closed(was_running, running, start_time, app_id, total_duration, remaining_time):
+    if was_running and not running:
+        end_time = time.time()
+        duration =  end_time - start_time
+        total_duration += duration
+        cursor.execute(f"""
+            UPDATE sessions
+            SET date ?, total_duration
+            WHERE id = {app_id}
+        """, (get_todays_date(), total_duration))
+        connection.commit()
+        remaining_time -= total_duration
+        iterator = 0
+        return remaining_time, iterator
+
+def periodic_check(iterator, running, start_time, total_time, app_id):
+    if iterator == 15 and running:
+        current_time = time.time()
+        elapsed_time = current_time - start_time
+        total_time += elapsed_time
+
+        start_time = current_time
+        # so we assign the start_time to the previous time checked  
+        # EXEMPLIFICATION:
+        #  start_time is 0 (means midnight) 
+        #  15 seconds pass. elapsed_time 15 - 0 = 15
+        #  update the total time
+        #  start time becomes 15
+        #  15 s.p. elapsed_time = 30-15 = 15
+        #  update the total time
+        #  start time becomes 30 
+        #  this process on repeat
+        #  ------------------------------------------------
+        #   so total time is 30 seconds if we wouldn't have 
+        #   done that we would have gotten 45 seconds
+        #  ------------------------------------------------
+        
+        cursor.execute(f"""
+            UPDATE sessions
+            SET date ?, total_duration
+            WHERE id = {app_id}
+        """, (get_todays_date(), total_duration))
+        connection.commit()
+        remaining_time -= total_duration
+        iterator = 0
+        return remaining_time, iterator
+
+def calculate_remaining_time(time_limit, remaining_time, start_time, total_time, running):
+    if running:
+        live_total = total_time + (time.time() - start_time)
+        remaining_time = time_limit - live_total
+        return remaining_time
+    else:  
+        remaining_time = time_limit - total_time
+        start_time = None
+        return remaining_time, start_time
+
+def time_limit_reached(remaining_time, running):
+    if remaining_time <= 0 and running:
+        subprocess.run([
                 "pkill",
                 "-TERM",
                 "-f",
                 "net.minecraft.client.main.Main"
             ])
 
+# fetch all the apps from the database 
+def get_applications():
+    return cursor.execute("""
+        SELECT id, name, process_name, time_limit
+        FROM applications
+    """).fetchall()
+
+# fetch all sessions from the database 
+def get_sessions():
+    return cursor.execute("""
+        SELECT id, application_id, date, total_duration    
+        FROM applications
+    """).fetchall()
+
+def monitor_applications():
+    applications = get_applications()
+    sessions = get_sessions()
+
+    while True:
+
 
         was_running = running
         iterator += 1
-        time.sleep(2)
+        time.sleep(1) # wait every second
+
+
+
+def main():
+    continue
 
 if __name__ == '__main__':
     welcome()
