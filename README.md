@@ -1,10 +1,10 @@
-# penguin game tracker
+# penguin app tracker
 
 A simple python project that tracks minecraft playtime on linux.
 
 ## features
-
-- detects when minecraft is running
+(some dont work at this current state)
+- detects when app is running
 - tracks total playtime
 - saves data using sqlite
 - resets the timer when a new day starts
@@ -27,24 +27,15 @@ python main.py
 
 ## how it works
 
-1. checks if minecraft is running using `pgrep`
-2. tracks the time while the game is running
+1. checks if app is running using `pgrep`
+2. tracks the time while the app is running
 3. saves the total time in an sqlite database
 4. checks if the current date has changed
-5. closes minecraft when the daily limit is reached using `pkill`
+5. closes the app when the daily limit is reached using `pkill`
 
-## configuration
-
-the time limit can be changed in `main.py`.
-
-```python
-time_limit = 3600 # 60 minutes
-```
-
-the value is in seconds.
 
 ## status
 
 currently in development.
-
+(may not work at this state)
 built with python and sqlite.
