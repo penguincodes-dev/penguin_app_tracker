@@ -3,10 +3,25 @@ import subprocess, time, sqlite3
 # subprocess = allows python to execute Linux commands 
 from datetime import datetime
 
+import threading
+
+monitor_thread = None
+
+def start_monitoring():
+    global monitor_thread
+
+    if monitor_thread is not None and monitor_thread.is_alive():
+        print("Monitoring is already running!")
+        return
+
+    monitor_thread = threading.Thread(target=monitor_applications) 
+    # threading.Thread() creates a thread
+    # target=monitor_applications tells it which function to execute
+    monitor_thread.start() # launches it in the background
+
 connection = sqlite3.connect("penguin_app_tracker.db")
 connection.execute("PRAGMA foreign_keys = ON")
 cursor = connection.cursor()
-
 
 #  Creating the applications database
 
@@ -80,7 +95,7 @@ def welcome():
                 print("  Press Ctrl+C to stop the application.")
                 # in the future we will add 
             elif process == 'start':
-                monitor_applications()
+                start_monitoring()
             else:
                 print("  Invalid command.")
                 print("  Type 'help' to see available commands.")
@@ -117,14 +132,14 @@ def get_todays_date():
     return datetime.now().date().isoformat()
 
 # check if the date from the database is the same as the current date
-def check_todays_date(application_id, app_date):
+def check_todays_date(monitor_cursor, application_id, app_date):
     if app_date != get_todays_date():
-        cursor.execute("""
+        monitor_cursor.execute("""
             UPDATE sessions
             SET date = ?, total_duration = 0
             WHERE application_id = ?
         """, (get_todays_date(), application_id))
-        connection.commit()
+        monitor_cursor.connection.commit()
         return True
     return False
 
@@ -135,33 +150,33 @@ def get_start_time(running, was_running, start_time, date_changed):
     else:
         return start_time
 # calculate the duration when the app has closed
-def calculate_duration_app_closed(was_running, running, start_time, application_id, total_time, remaining_time, time_limit, ):
+def calculate_duration_app_closed(monitor_cursor, was_running, running, start_time, application_id, total_time, remaining_time, time_limit, ):
     if was_running and not running:
         end_time = time.time()
         duration =  end_time - start_time
         total_time += duration
-        cursor.execute("""
+        monitor_cursor.execute("""
             UPDATE sessions
             SET date = ?, total_duration = ?
             WHERE application_id = ?
         """, (get_todays_date(), total_time, application_id))
-        connection.commit()
+        monitor_cursor.connection.commit()
         remaining_time = time_limit - total_time
         start_time = None
         return remaining_time, start_time, total_time
     return remaining_time, start_time, total_time
 
-def update_running_duration(running, start_time, total_time, application_id, remaining_time, time_limit, date_changed):
+def update_running_duration(monitor_cursor, running, start_time, total_time, application_id, remaining_time, time_limit, date_changed):
     if running and date_changed:
         current_time = time.time()
         start_time = current_time
         total_time = 0
-        cursor.execute("""
+        monitor_cursor.execute("""
             UPDATE sessions
             SET date = ?, total_duration = ?
             WHERE application_id = ?
         """, (get_todays_date(), total_time, application_id))
-        connection.commit() 
+        monitor_cursor.connection.commit()
         remaining_time = time_limit - total_time
         return remaining_time, start_time, total_time
     elif not running and date_changed:
@@ -186,12 +201,12 @@ def update_running_duration(running, start_time, total_time, application_id, rem
         #   so total time is 30 seconds if we wouldn't have 
         #   done that we would have gotten 45 seconds
         #  ------------------------------------------------
-        cursor.execute("""
+        monitor_cursor.execute("""
             UPDATE sessions
             SET date = ?, total_duration = ?
             WHERE application_id = ?
         """, (get_todays_date(), total_time, application_id))
-        connection.commit() 
+        monitor_cursor.connection.commit()
         remaining_time = time_limit - total_time
         return remaining_time, start_time, total_time
     return remaining_time, start_time, total_time
@@ -221,19 +236,19 @@ def time_limit_reached(remaining_time, running, process, limit_reached):
 
     return limit_reached
 
-def get_application_session(application_id):
-    session = cursor.execute("""
+def get_application_session(monitor_cursor, application_id):
+    session = monitor_cursor.execute("""
         SELECT id, application_id, date, total_duration
         FROM sessions
         WHERE application_id = ?
     """, (application_id,)).fetchone()
     if session == None:
-        cursor.execute(""" 
+        monitor_cursor.execute(""" 
         INSERT INTO sessions (application_id, date, total_duration)
         VALUES (?, ?, ?)
         """, (application_id, get_todays_date(), 0))
-        connection.commit()
-        return  cursor.execute("""
+        monitor_cursor.connection.commit()
+        return  monitor_cursor.execute("""
             SELECT id, application_id, date, total_duration
             FROM sessions
             WHERE application_id = ?
@@ -241,8 +256,8 @@ def get_application_session(application_id):
     return session
 
 # fetch all the apps from the database 
-def get_applications():
-    return cursor.execute("""
+def get_applications(monitor_cursor):
+    return monitor_cursor.execute("""
         SELECT id, name, process_name, time_limit
         FROM applications
     """).fetchall()
@@ -255,7 +270,11 @@ def get_sessions():
     """).fetchall()
 
 def monitor_applications():
-    applications = get_applications()
+    monitor_connection = sqlite3.connect("penguin_app_tracker.db")
+    monitor_connection.execute("PRAGMA foreign_keys = ON")
+    monitor_cursor = monitor_connection.cursor()
+
+    applications = get_applications(monitor_cursor)
     if not applications:
         print("   You need at least one application to start monitoring.")
         return
@@ -264,8 +283,8 @@ def monitor_applications():
     for application in applications:
         application_id = application[0]
 
-        session = get_application_session(application_id)
-        date = check_todays_date(application[0], session[2])
+        session = get_application_session(monitor_cursor,application_id)
+        date = check_todays_date(monitor_cursor, application[0], session[2])
         session = get_application_session(application_id)
 
         app_states[application_id] = {
@@ -277,7 +296,7 @@ def monitor_applications():
 
     while True:
         for application in applications:
-            session = get_application_session(application[0])
+            session = get_application_session(monitor_cursor, application[0])
             date_changed = check_todays_date(application[0], session[2])
             
             was_running = app_states[application[0]]["was_running"]
@@ -292,9 +311,9 @@ def monitor_applications():
 
             start_time = get_start_time(running, was_running, start_time, date_changed)
 
-            remaining_time, start_time, total_time = calculate_duration_app_closed(was_running, running, start_time, application[0], total_time, remaining_time, application[3])
+            remaining_time, start_time, total_time = calculate_duration_app_closed(monitor_cursor, was_running, running, start_time, application[0], total_time, remaining_time, application[3])
 
-            remaining_time, start_time, total_time = update_running_duration(running, start_time, total_time, application[0], remaining_time, application[3], date_changed)
+            remaining_time, start_time, total_time = update_running_duration(monitor_cursor, running, start_time, total_time, application[0], remaining_time, application[3], date_changed)
 
             remaining_time, start_time = calculate_remaining_time(application[3], remaining_time, start_time, total_time, running)
 
@@ -311,6 +330,7 @@ def monitor_applications():
     
 def main():
     welcome()
+    start_monitoring()
 
 if __name__ == '__main__':
     main()
