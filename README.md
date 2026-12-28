@@ -13,8 +13,7 @@
 
 A Linux CLI application that tracks the usage of registered graphical applications and enforces daily time limits.
 
-Users can register applications and set a daily usage limit for each one. The tracker monitors their running time and prevents an application from being launched again once its daily limit has been reached. Access is restored when the next day begins or when the application is removed from the tracking list.
- 
+Users can register applications and set a daily usage limit for each one. The tracker monitors application usage and automatically closes an application when its daily time limit is reached. Usage limits reset at the beginning of each new day.
 ## Features
 
 - Track registered graphical applications.

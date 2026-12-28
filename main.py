@@ -337,6 +337,8 @@ def monitor_applications():
     while True:
         applications = get_applications(monitor_cursor)
         for application in applications:
+            application_id = application[0]
+
             session = get_application_session(monitor_cursor, application[0])
             date_changed = check_todays_date(monitor_cursor, application[0], session[2])
             if application_id not in app_states:
