@@ -3,7 +3,7 @@ import subprocess, time, sqlite3
 # subprocess = allows python to execute Linux commands 
 from datetime import datetime
 
-connection = sqlite3.connect("penguin_game_guard.db")
+connection = sqlite3.connect("penguin_app_tracker.db")
 connection.execute("PRAGMA foreign_keys = ON")
 cursor = connection.cursor()
 
@@ -40,37 +40,63 @@ def welcome():
    //-\--X   ⢺⣏⠄⣨⡿⠂⣀⣀⡀⠄⢾⡇
    (\_/)     ⣹⡧⠄⠉⠄⠄⠉⠋⠙⠄⢾⡇
     ~ ~      ⠘⣷⣤⡤⣤⡤⣤⢤⣤⣤⠿⠃
-    
-   PENGUIN APP GUARD
-   
-   Add an app       ->   add
-   Other commands   ->  help
-   Start monitoring -> start
-   """)
+   PENGUIN APP GUARD 
+   Type 'help' to see all available commands.""")
     while True:
-        process = input("> ")
-        
-        if process == 'add':
-            app_name = input("What application do you want to monitor?\n> ")
-            app_process = input("Enter its process identifier:\n> ")
-            app_time_limit = int(input("Enter daily rime limit (minutes):\n> "))
+        try:
+            process = input("> ")
+            
+            if process == 'add':
+                app_name = input("What application do you want to monitor?\n> ")
+                app_process = input("Enter its process identifier:\n> ")
+                try:
+                    app_time_limit = int(input("Enter daily rime limit (minutes):\n> "))
+                except ValueError:
+                    print("Use a whole number!")
 
-            cursor.execute("""
-                INSERT INTO applications (name, process_name, time_limit)
-                VALUES (?, ?, ?)
-            """, (app_name, app_process, app_time_limit*60))
-            application_id = cursor.lastrowid
-            cursor.execute("""
-                INSERT INTO sessions (application_id, date, total_duration)
-                VALUES (?,?, ?)
-            """, (application_id, datetime.now().date().isoformat(), 0))
-            connection.commit()
-            print("Application successfully added")
-        elif process == 'help':
-            print("SOME COMMANDS")
-            # in the future we will add 
-        elif process == 'start':
-            monitor_applications()
+                duplicate = is_app_registered(app_process)
+                if not duplicate:
+                    cursor.execute("""
+                        INSERT INTO applications (name, process_name, time_limit)
+                        VALUES (?, ?, ?)
+                    """, (app_name, app_process, app_time_limit*60))
+                    application_id = cursor.lastrowid
+                    cursor.execute("""
+                        INSERT INTO sessions (application_id, date, total_duration)
+                        VALUES (?,?, ?)
+                    """, (application_id, datetime.now().date().isoformat(), 0))
+                    connection.commit()
+                    print("Application successfully added")
+                else:
+                    print("Application already registered!")
+
+            elif process == 'help':
+                print("  Commands:")
+                print("  add    - Add an application to monitor")
+                print("  remove - Remove a monitored application")
+                print("  start  - Start application monitoring")
+                print("\n  Exiting application")
+                print("  exit   - Exit Penguin App Guard")
+                print("  Press Ctrl+C to stop the application.")
+                # in the future we will add 
+            elif process == 'start':
+                monitor_applications()
+            else:
+                print("  Invalid command.")
+                print("  Type 'help' to see available commands.")
+        except KeyboardInterrupt:
+            print()
+            print("Exiting application...")
+            break
+
+def is_app_registered(app_process):
+    result = cursor.execute("""
+        SELECT id
+        FROM applications
+        WHERE process_name = ?
+    """, (app_process,)).fetchone()
+
+    return result is not None
 
 def is_app_running(process):
     # subprocess.run([command, arg1, arg2])
@@ -180,14 +206,20 @@ def calculate_remaining_time(time_limit, remaining_time, start_time, total_time,
         start_time = None
         return remaining_time, start_time
 
-def time_limit_reached(remaining_time, running, process):
-    if remaining_time <= 0 and running:
+def time_limit_reached(remaining_time, running, process, limit_reached):
+    if remaining_time <= 0 and running and not limit_reached:
+        print(f"Limit detected at: {time.time()}")
         subprocess.run([
                 "pkill",
                 "-TERM",
                 "-x",
                 process
             ])
+        
+
+        return True
+
+    return limit_reached
 
 def get_application_session(application_id):
     session = cursor.execute("""
@@ -224,7 +256,9 @@ def get_sessions():
 
 def monitor_applications():
     applications = get_applications()
-
+    if not applications:
+        print("   You need at least one application to start monitoring.")
+        return
     app_states = {}
 
     for application in applications:
@@ -237,7 +271,8 @@ def monitor_applications():
         app_states[application_id] = {
                 "was_running": False,
                 "start_time": None,
-                "total_time": 0 if date else session[3]
+                "total_time": 0 if date else session[3],
+                "limit_reached": False
             }
 
     while True:
@@ -248,6 +283,8 @@ def monitor_applications():
             was_running = app_states[application[0]]["was_running"]
             start_time = None if date_changed else app_states[application[0]]["start_time"]
             total_time = 0 if date_changed else app_states[application[0]]["total_time"] 
+            limit_reached = app_states[application[0]]["limit_reached"]
+
 
             running = is_app_running(application[2])
             remaining_time = application[3] - total_time 
@@ -261,15 +298,16 @@ def monitor_applications():
 
             remaining_time, start_time = calculate_remaining_time(application[3], remaining_time, start_time, total_time, running)
 
-            time_limit_reached(remaining_time, running, application[2])
+            limit_reached = time_limit_reached(remaining_time, running, application[2], limit_reached)
 
-        
             app_states[application[0]] = {
                 "was_running": running,
                 "start_time": start_time,
-                "total_time": total_time
+                "total_time": total_time,
+                "limit_reached": limit_reached
             }
-        time.sleep(1) # wait every second    
+         
+        time.sleep(0.25) # every 25 milliseconds    
     
 def main():
     welcome()
