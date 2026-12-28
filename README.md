@@ -1,26 +1,28 @@
 
 ```
-
            / ⣰⡟⠋⠉⠉⠉⠋⠉⠉⠛⣳⡄
     ('>   /  ⢼  ⣤⠄     ⣼⡇
    //-\--X   ⢺⣏⠄⣨⡿⠂⣀⣀⡀⠄⢾⡇
    (\_/)     ⣹⡧⠄⠉⠄⠄⠉⠋⠙⠄⢾⡇
     ~ ~      ⠘⣷⣤⡤⣤⡤⣤⢤⣤⣤⠿⠃
-    
 ```
 
 # penguin app tracker
 
-A simple python project that tracks apps runtime on linux.
+*"No more 'just another 5 minutes'."*
 
-## features
-(some features don't work at this current state)
-- detects when app is running
-- tracks total playtime
-- saves data using sqlite
-- resets the timer when a new day starts
-- closes minecraft when the time limit is reached
-- prevents playing again after reaching the daily limit
+A Linux CLI application that tracks the usage of registered graphical applications and enforces daily time limits.
+
+Users can register applications and set a daily usage limit for each one. The tracker monitors their running time and prevents an application from being launched again once its daily limit has been reached. Access is restored when the next day begins or when the application is removed from the tracking list.
+ 
+## Features
+
+- Track registered graphical applications.
+- Set individual daily time limits.
+- Save usage data with SQLite.
+- Reset limits daily.
+- Automatically close applications when limits are reached.
+- Add or remove applications while monitoring.
 
 ## requirements
 
@@ -35,18 +37,3 @@ git clone https://github.com/penguincodes-dev/penguin_app_tracker.git
 cd penguin_app_tracker
 python main.py
 ```
-
-## how it works
-
-1. checks if app is running using `pgrep`
-2. tracks the time while the app is running
-3. saves the total time in an sqlite database
-4. checks if the current date has changed
-5. closes the app when the daily limit is reached using `pkill`
-
-
-## status
-
-currently in development.
-(may not work at this state)
-built with python and sqlite.

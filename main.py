@@ -49,7 +49,7 @@ connection.commit()
 
 def welcome():
 
-    print(f"""
+    print(rf"""
            / ⣰⡟⠋⠉⠉⠉⠋⠉⠉⠛⣳⡄
     ('>   /  ⢼  ⣤⠄     ⣼⡇
    //-\--X   ⢺⣏⠄⣨⡿⠂⣀⣀⡀⠄⢾⡇
@@ -64,10 +64,13 @@ def welcome():
             if process == 'add':
                 app_name = input("What application do you want to monitor?\n> ")
                 app_process = input("Enter its process identifier:\n> ")
-                try:
-                    app_time_limit = int(input("Enter daily rime limit (minutes):\n> "))
-                except ValueError:
-                    print("Use a whole number!")
+                while True:
+                    try:
+                        app_time_limit = int(input("Enter daily rime limit (minutes):\n> "))
+                        break
+                    except ValueError:
+                        print("Use a whole number!")
+
 
                 duplicate = is_app_registered(app_process)
                 if not duplicate:
@@ -84,7 +87,39 @@ def welcome():
                     print("Application successfully added")
                 else:
                     print("Application already registered!")
+            elif process == "remove":
+                if are_there_any_apps():
+                    apps_available = cursor.execute("""
+                        SELECT * FROM applications;
+                    """).fetchall()
 
+                    print("Available apps:\n") 
+                    for app in apps_available:
+                        print(app[0], ".", app[1])
+                    app_name = input("What application do you want to remove?\n> ")
+
+                    result = cursor.execute("""
+                        SELECT id FROM applications
+                        WHERE name = ?;
+                    """, (app_name,)).fetchone()
+                    if result is not None:
+
+                        cursor.execute("""
+                            DELETE FROM sessions
+                            WHERE application_id = ?;
+                        """, (result[0],))
+
+                        cursor.execute("""
+                            DELETE FROM applications
+                            WHERE id = ?;
+                        """, (result[0],))
+                        
+                        connection.commit()
+                        print("Application deleted successfully")
+                    else:
+                        print("Application nonexistent.")
+                else:
+                    print("You need at least one application to remove.")
             elif process == 'help':
                 print("  Commands:")
                 print("  add    - Add an application to monitor")
@@ -95,10 +130,16 @@ def welcome():
                 print("  Press Ctrl+C to stop the application.")
                 # in the future we will add 
             elif process == 'start':
-                start_monitoring()
+                if are_there_any_apps():
+                    start_monitoring()
+            elif process == 'exit':
+                print()
+                print("Exiting application...")
+                break    
             else:
                 print("  Invalid command.")
                 print("  Type 'help' to see available commands.")
+            
         except KeyboardInterrupt:
             print()
             print("Exiting application...")
@@ -112,6 +153,12 @@ def is_app_registered(app_process):
     """, (app_process,)).fetchone()
 
     return result is not None
+
+def are_there_any_apps():
+    result = cursor.execute(""" 
+        SELECT * FROM applications
+    """)
+    return result.fetchone() is not None
 
 def is_app_running(process):
     # subprocess.run([command, arg1, arg2])
@@ -223,15 +270,7 @@ def calculate_remaining_time(time_limit, remaining_time, start_time, total_time,
 
 def time_limit_reached(remaining_time, running, process, limit_reached):
     if remaining_time <= 0 and running and not limit_reached:
-        print(f"Limit detected at: {time.time()}")
-        subprocess.run([
-                "pkill",
-                "-TERM",
-                "-x",
-                process
-            ])
-        
-
+        subprocess.run([ "pkill", "-TERM", "-x", process])
         return True
 
     return limit_reached
@@ -277,15 +316,16 @@ def monitor_applications():
     applications = get_applications(monitor_cursor)
     if not applications:
         print("   You need at least one application to start monitoring.")
+        monitor_connection.close()
         return
     app_states = {}
 
     for application in applications:
         application_id = application[0]
 
-        session = get_application_session(monitor_cursor,application_id)
+        session = get_application_session(monitor_cursor, application_id)
         date = check_todays_date(monitor_cursor, application[0], session[2])
-        session = get_application_session(application_id)
+        
 
         app_states[application_id] = {
                 "was_running": False,
@@ -295,9 +335,17 @@ def monitor_applications():
             }
 
     while True:
+        applications = get_applications(monitor_cursor)
         for application in applications:
             session = get_application_session(monitor_cursor, application[0])
-            date_changed = check_todays_date(application[0], session[2])
+            date_changed = check_todays_date(monitor_cursor, application[0], session[2])
+            if application_id not in app_states:
+                app_states[application_id] = {
+                    "was_running": False,
+                    "start_time": None,
+                    "total_time": 0 if date_changed else session[3],
+                    "limit_reached": False
+                }
             
             was_running = app_states[application[0]]["was_running"]
             start_time = None if date_changed else app_states[application[0]]["start_time"]
@@ -330,7 +378,7 @@ def monitor_applications():
     
 def main():
     welcome()
-    start_monitoring()
+    
 
 if __name__ == '__main__':
     main()
