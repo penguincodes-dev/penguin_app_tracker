@@ -275,12 +275,9 @@ def calculate_remaining_time(time_limit, remaining_time, start_time, total_time,
         start_time = None
         return remaining_time, start_time
 
-def time_limit_reached(remaining_time, running, process, limit_reached):
-    if remaining_time <= 0 and running and not limit_reached:
-        subprocess.run([ "pkill", "-TERM", "-x", process])
-        return True
-
-    return limit_reached
+def time_limit_reached(remaining_time, running, process):
+    if remaining_time <= 0 and running:
+        subprocess.run(["pkill", "-TERM", "-x", process])
 
 def get_application_session(monitor_cursor, application_id):
     session = monitor_cursor.execute("""
@@ -341,8 +338,7 @@ def monitor_applications():
         app_states[application_id] = {
                 "was_running": False,
                 "start_time": None,
-                "total_time": 0 if date else session[3],
-                "limit_reached": False
+                "total_time": 0 if date else session[3]
             }
     try:
         while True:
@@ -356,15 +352,12 @@ def monitor_applications():
                     app_states[application_id] = {
                         "was_running": False,
                         "start_time": None,
-                        "total_time": 0 if date_changed else session[3],
-                        "limit_reached": False
+                        "total_time": 0 if date_changed else session[3]
                     }
                 
                 was_running = app_states[application[0]]["was_running"]
                 start_time = None if date_changed else app_states[application[0]]["start_time"]
                 total_time = 0 if date_changed else app_states[application[0]]["total_time"] 
-                limit_reached = app_states[application[0]]["limit_reached"]
-
 
                 running = is_app_running(application[2])
                 remaining_time = application[3] - total_time 
@@ -378,13 +371,12 @@ def monitor_applications():
 
                 remaining_time, start_time = calculate_remaining_time(application[3], remaining_time, start_time, total_time, running)
 
-                limit_reached = time_limit_reached(remaining_time, running, application[2], limit_reached)
+                time_limit_reached(remaining_time, running, application[2])
 
                 app_states[application[0]] = {
                     "was_running": running,
                     "start_time": start_time,
-                    "total_time": total_time,
-                    "limit_reached": limit_reached
+                    "total_time": total_time
                 }
             
             time.sleep(0.25) # every 25 milliseconds    
