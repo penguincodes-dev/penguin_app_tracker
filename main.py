@@ -3,21 +3,24 @@ import subprocess, time, sqlite3
 # subprocess = allows python to execute Linux commands 
 from datetime import datetime
 
-import threading
+import os, sys
 
-monitor_thread = None
+monitor_process = None
 
 def start_monitoring():
-    global monitor_thread
+    global monitor_process
 
-    if monitor_thread is not None and monitor_thread.is_alive():
+    if monitor_process is not None and monitor_process.poll() is None:
         print("Monitoring is already running!")
         return
 
-    monitor_thread = threading.Thread(target=monitor_applications) 
-    # threading.Thread() creates a thread
-    # target=monitor_applications tells it which function to execute
-    monitor_thread.start() # launches it in the background
+    monitor_process = subprocess.Popen(
+        [sys.executable, os.path.abspath(__file__), "monitor"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True
+    ) 
 
 connection = sqlite3.connect("penguin_app_tracker.db")
 connection.execute("PRAGMA foreign_keys = ON")
@@ -96,28 +99,32 @@ def welcome():
                     print("Available apps:\n") 
                     for app in apps_available:
                         print(app[0], ".", app[1])
+                    print("Type '-' to escape")
                     app_name = input("What application do you want to remove?\n> ")
 
-                    result = cursor.execute("""
-                        SELECT id FROM applications
-                        WHERE name = ?;
-                    """, (app_name,)).fetchone()
-                    if result is not None:
+                    if app_name != "-":
+                        result = cursor.execute("""
+                            SELECT id FROM applications
+                            WHERE name = ?;
+                        """, (app_name,)).fetchone()
+                        if result is not None:
 
-                        cursor.execute("""
-                            DELETE FROM sessions
-                            WHERE application_id = ?;
-                        """, (result[0],))
+                            cursor.execute("""
+                                DELETE FROM sessions
+                                WHERE application_id = ?;
+                            """, (result[0],))
 
-                        cursor.execute("""
-                            DELETE FROM applications
-                            WHERE id = ?;
-                        """, (result[0],))
-                        
-                        connection.commit()
-                        print("Application deleted successfully")
+                            cursor.execute("""
+                                DELETE FROM applications
+                                WHERE id = ?;
+                            """, (result[0],))
+                            
+                            connection.commit()
+                            print("Application deleted successfully")
+                        else:
+                            print("Application nonexistent.")
                     else:
-                        print("Application nonexistent.")
+                        print("Nothing was removed")
                 else:
                     print("You need at least one application to remove.")
             elif process == 'help':
@@ -309,6 +316,7 @@ def get_sessions():
     """).fetchall()
 
 def monitor_applications():
+
     monitor_connection = sqlite3.connect("penguin_app_tracker.db")
     monitor_connection.execute("PRAGMA foreign_keys = ON")
     monitor_cursor = monitor_connection.cursor()
@@ -318,6 +326,9 @@ def monitor_applications():
         print("   You need at least one application to start monitoring.")
         monitor_connection.close()
         return
+
+    with open("monitor.pid", "w") as file:
+        file.write(str(os.getpid()))
     app_states = {}
 
     for application in applications:
@@ -333,55 +344,58 @@ def monitor_applications():
                 "total_time": 0 if date else session[3],
                 "limit_reached": False
             }
+    try:
+        while True:
+            applications = get_applications(monitor_cursor)
+            for application in applications:
+                application_id = application[0]
 
-    while True:
-        applications = get_applications(monitor_cursor)
-        for application in applications:
-            application_id = application[0]
+                session = get_application_session(monitor_cursor, application[0])
+                date_changed = check_todays_date(monitor_cursor, application[0], session[2])
+                if application_id not in app_states:
+                    app_states[application_id] = {
+                        "was_running": False,
+                        "start_time": None,
+                        "total_time": 0 if date_changed else session[3],
+                        "limit_reached": False
+                    }
+                
+                was_running = app_states[application[0]]["was_running"]
+                start_time = None if date_changed else app_states[application[0]]["start_time"]
+                total_time = 0 if date_changed else app_states[application[0]]["total_time"] 
+                limit_reached = app_states[application[0]]["limit_reached"]
 
-            session = get_application_session(monitor_cursor, application[0])
-            date_changed = check_todays_date(monitor_cursor, application[0], session[2])
-            if application_id not in app_states:
-                app_states[application_id] = {
-                    "was_running": False,
-                    "start_time": None,
-                    "total_time": 0 if date_changed else session[3],
-                    "limit_reached": False
+
+                running = is_app_running(application[2])
+                remaining_time = application[3] - total_time 
+
+
+                start_time = get_start_time(running, was_running, start_time, date_changed)
+
+                remaining_time, start_time, total_time = calculate_duration_app_closed(monitor_cursor, was_running, running, start_time, application[0], total_time, remaining_time, application[3])
+
+                remaining_time, start_time, total_time = update_running_duration(monitor_cursor, running, start_time, total_time, application[0], remaining_time, application[3], date_changed)
+
+                remaining_time, start_time = calculate_remaining_time(application[3], remaining_time, start_time, total_time, running)
+
+                limit_reached = time_limit_reached(remaining_time, running, application[2], limit_reached)
+
+                app_states[application[0]] = {
+                    "was_running": running,
+                    "start_time": start_time,
+                    "total_time": total_time,
+                    "limit_reached": limit_reached
                 }
             
-            was_running = app_states[application[0]]["was_running"]
-            start_time = None if date_changed else app_states[application[0]]["start_time"]
-            total_time = 0 if date_changed else app_states[application[0]]["total_time"] 
-            limit_reached = app_states[application[0]]["limit_reached"]
-
-
-            running = is_app_running(application[2])
-            remaining_time = application[3] - total_time 
-
-
-            start_time = get_start_time(running, was_running, start_time, date_changed)
-
-            remaining_time, start_time, total_time = calculate_duration_app_closed(monitor_cursor, was_running, running, start_time, application[0], total_time, remaining_time, application[3])
-
-            remaining_time, start_time, total_time = update_running_duration(monitor_cursor, running, start_time, total_time, application[0], remaining_time, application[3], date_changed)
-
-            remaining_time, start_time = calculate_remaining_time(application[3], remaining_time, start_time, total_time, running)
-
-            limit_reached = time_limit_reached(remaining_time, running, application[2], limit_reached)
-
-            app_states[application[0]] = {
-                "was_running": running,
-                "start_time": start_time,
-                "total_time": total_time,
-                "limit_reached": limit_reached
-            }
-         
-        time.sleep(0.25) # every 25 milliseconds    
-    
+            time.sleep(0.25) # every 25 milliseconds    
+    finally:
+        os.remove("monitor.pid")
 def main():
     welcome()
     
 
-if __name__ == '__main__':
-    main()
-    
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "monitor":
+        monitor_applications()
+    else:
+        main()
