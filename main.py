@@ -1,28 +1,47 @@
-
 import subprocess, time, sqlite3
 # subprocess = allows python to execute Linux commands 
 from datetime import datetime
 
-import os, sys
+import os, sys, signal, fcntl
 
-monitor_process = None
+# keep the files next to main.py, no matter where you run it from
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE_DIR, "penguin_app_tracker.db")
+PID_PATH = os.path.join(BASE_DIR, "monitor.pid")
+
+def get_monitor_pid():
+    # the running monitor holds a lock on the PID file
+    with open(PID_PATH, "a+") as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return None
+        except BlockingIOError:
+            file.seek(0)
+            return int(file.read() or 0)
 
 def start_monitoring():
-    global monitor_process
-
-    if monitor_process is not None and monitor_process.poll() is None:
+    if get_monitor_pid() is not None:
         print("Monitoring is already running!")
         return
 
-    monitor_process = subprocess.Popen(
+    subprocess.Popen(
         [sys.executable, os.path.abspath(__file__), "monitor"],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True
-    ) 
+    )
+    print("Monitoring started.")
 
-connection = sqlite3.connect("penguin_app_tracker.db")
+def stop_monitoring():
+    pid = get_monitor_pid()
+    if pid:
+        os.kill(pid, signal.SIGTERM)
+        print("Monitoring stopped.")
+    else:
+        print("Monitoring is not running.")
+
+connection = sqlite3.connect(DB_PATH)
 connection.execute("PRAGMA foreign_keys = ON")
 cursor = connection.cursor()
 
@@ -69,7 +88,7 @@ def welcome():
                 app_process = input("Enter its process identifier:\n> ")
                 while True:
                     try:
-                        app_time_limit = int(input("Enter daily rime limit (minutes):\n> "))
+                        app_time_limit = int(input("Enter daily time limit (minutes):\n> "))
                         break
                     except ValueError:
                         print("Use a whole number!")
@@ -132,13 +151,16 @@ def welcome():
                 print("  add    - Add an application to monitor")
                 print("  remove - Remove a monitored application")
                 print("  start  - Start application monitoring")
+                print("  stop   - Stop application monitoring")
                 print("\n  Exiting application")
                 print("  exit   - Exit Penguin App Guard")
-                print("  Press Ctrl+C to stop the application.")
+                print("  Ctrl+C - Exit the menu (monitoring keeps running)")
                 # in the future we will add 
             elif process == 'start':
                 if are_there_any_apps():
                     start_monitoring()
+            elif process == 'stop':
+                stop_monitoring()
             elif process == 'exit':
                 print()
                 print("Exiting application...")
@@ -314,7 +336,7 @@ def get_sessions():
 
 def monitor_applications():
 
-    monitor_connection = sqlite3.connect("penguin_app_tracker.db")
+    monitor_connection = sqlite3.connect(DB_PATH)
     monitor_connection.execute("PRAGMA foreign_keys = ON")
     monitor_cursor = monitor_connection.cursor()
 
@@ -324,8 +346,15 @@ def monitor_applications():
         monitor_connection.close()
         return
 
-    with open("monitor.pid", "w") as file:
-        file.write(str(os.getpid()))
+    # keep this file open: closing it releases the lock
+    pid_file = open(PID_PATH, "a+")
+    try:
+        fcntl.flock(pid_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return
+    pid_file.truncate(0)
+    pid_file.write(str(os.getpid()))
+    pid_file.flush()
     app_states = {}
 
     for application in applications:
@@ -359,6 +388,7 @@ def monitor_applications():
                 start_time = None if date_changed else app_states[application[0]]["start_time"]
                 total_time = 0 if date_changed else app_states[application[0]]["total_time"] 
 
+
                 running = is_app_running(application[2])
                 remaining_time = application[3] - total_time 
 
@@ -381,7 +411,7 @@ def monitor_applications():
             
             time.sleep(0.25) # every 25 milliseconds    
     finally:
-        os.remove("monitor.pid")
+        pid_file.close()
 def main():
     welcome()
     
