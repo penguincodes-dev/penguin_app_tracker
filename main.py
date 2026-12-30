@@ -297,9 +297,17 @@ def calculate_remaining_time(time_limit, remaining_time, start_time, total_time,
         start_time = None
         return remaining_time, start_time
 
+# when each over-limit app was first asked to close
+term_sent = {}
+
 def time_limit_reached(remaining_time, running, process):
-    if remaining_time <= 0 and running:
-        subprocess.run(["pkill", "-TERM", "-x", process])
+    if remaining_time > 0 or not running:
+        term_sent.pop(process, None)
+        return
+    first_try = term_sent.setdefault(process, time.time())
+    # ask politely first, then force it: an app can ignore TERM but not KILL
+    sig = "-KILL" if time.time() - first_try >= 2 else "-TERM"
+    subprocess.run(["pkill", sig, "-x", process])
 
 def get_application_session(monitor_cursor, application_id):
     session = monitor_cursor.execute("""
